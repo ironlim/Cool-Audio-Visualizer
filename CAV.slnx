@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="CAV/CAV.vcxproj" Id="4b344a12-589d-4f07-9027-bcbf01104e45" />
+</Solution>

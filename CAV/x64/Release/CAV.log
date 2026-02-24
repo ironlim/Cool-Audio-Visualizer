@@ -1,0 +1,8 @@
+﻿  main.cpp
+  Generating code
+  Previous IPDB not found, fall back to full compilation.
+  All 2352 functions were compiled because no usable IPDB/IOBJ from previous compilation was found.
+  Finished generating code
+  CAV.vcxproj -> C:\Users\Lim Weng Ming\source\repos\CAV\x64\Release\CAV.exe
+  'pwsh.exe' is not recognized as an internal or external command,
+  operable program or batch file.
