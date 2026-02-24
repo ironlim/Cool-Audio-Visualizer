@@ -1,16 +1,24 @@
+#include <iostream>
+#include <vector>
+#include <cmath>
+#include <mutex>
+#include <cstdlib>
+#include <algorithm>
+#include <fstream> 
+#include <string>
+#include <memory>
+
+#if defined(_MSC_VER)
+#define _CRT_SECURE_NO_WARNINGS
+#pragma warning(disable: 4244 4305 4018 4996)
+#pragma warning(push, 0)
+#pragma comment(linker, "/SUBSYSTEM:windows /ENTRY:mainCRTStartup")
+#endif
+
 #if defined(_WIN32) || defined(_WIN64)
 #define NOGDI
 #define NOUSER
 #define NOMINMAX
-#endif
-
-#if defined(_MSC_VER)
-#define _CRT_SECURE_NO_WARNINGS
-#pragma warning(disable: 4244)
-#pragma warning(disable: 4305)
-#pragma warning(disable: 4018)
-#pragma warning(push, 0)
-#pragma comment(linker, "/SUBSYSTEM:windows /ENTRY:mainCRTStartup")
 #endif
 
 #define MINIAUDIO_IMPLEMENTATION
@@ -29,140 +37,56 @@
 #undef Rectangle
 #endif
 
-#include <iostream>
-#include <vector>
-#include <cmath>
-#include <mutex>
-#include <cstdlib>
-#include <algorithm>
-#include <fstream> 
-#include <string>
-
 #include "raylib.h"
-
 #define RAYGUI_IMPLEMENTATION
 #include "raygui.h"
-
 #include "fftw3.h"
+
+#undef PI
+
+namespace Constants {
+    constexpr int FFT_SIZE = 2048;
+    constexpr int NUM_BINS = 256;
+    constexpr float PI = 3.1415926535f;
+}
 
 struct VisualizerConfig {
     float baseRadius = 150.0f;
     float maxLineLength = 350.0f;
     float lineThickness = 4.0f;
     float smoothingFactor = 0.85f;
-
     float rotationSpeed = 0.5f;
     float symmetry = 2.0f;
     float colorTheme = 0.0f;
-
     bool enableTrails = true;
     float trailAlpha = 0.3f;
-
     bool enableParticles = true;
     float maxParticles = 600.0f;
     float particleSpeed = 400.0f;
-
     bool enableBassShake = true;
     float shakeThreshold = 180.0f;
     float maxShakeOffset = 15.0f;
-
     bool enableBassFlash = true;
     float flashIntensity = 0.4f;
-
     Color bgColor = { 10, 12, 18, 255 };
-
     char centerText[128] = "IRON LIM/CLAD";
     char imagePath[512] = "";
     float imageScale = 1.0f;
+
+    static std::string Encode(const std::string& s) {
+        if (s.empty()) return "EMPTY_VAL";
+        std::string res = s;
+        for (char& c : res) if (c == ' ') c = '_';
+        return res;
+    }
+
+    static void Decode(const std::string& s, char* dest) {
+        if (s == "EMPTY_VAL") { dest[0] = '\0'; return; }
+        std::string res = s;
+        for (char& c : res) if (c == '_') c = ' ';
+        TextCopy(dest, res.c_str());
+    }
 };
-
-std::string EncodeString(const char* str) {
-    std::string s = str;
-    if (s.empty()) return "EMPTY_VAL";
-    for (char& c : s) { if (c == ' ') c = '_'; }
-    return s;
-}
-
-void DecodeString(const std::string& str, char* dest, int maxSize) {
-    if (str == "EMPTY_VAL") {
-        dest[0] = '\0';
-        return;
-    }
-    std::string s = str;
-    for (char& c : s) { if (c == '_') c = ' '; }
-    TextCopy(dest, s.c_str());
-}
-
-void SaveConfig(const VisualizerConfig& c) {
-    std::ofstream out("config.ini");
-    if (out.is_open()) {
-        out << c.baseRadius << "\n" << c.maxLineLength << "\n" << c.lineThickness << "\n"
-            << c.smoothingFactor << "\n" << c.rotationSpeed << "\n" << c.symmetry << "\n"
-            << c.colorTheme << "\n" << c.enableTrails << "\n" << c.trailAlpha << "\n"
-            << c.enableParticles << "\n" << c.maxParticles << "\n" << c.particleSpeed << "\n"
-            << c.enableBassShake << "\n" << c.shakeThreshold << "\n" << c.maxShakeOffset << "\n"
-            << c.enableBassFlash << "\n" << c.flashIntensity << "\n"
-            << (int)c.bgColor.r << "\n" << (int)c.bgColor.g << "\n" << (int)c.bgColor.b << "\n"
-            << c.imageScale << "\n"
-            << EncodeString(c.centerText) << "\n"
-            << EncodeString(c.imagePath) << "\n";
-    }
-}
-
-void LoadConfig(VisualizerConfig& c) {
-    std::ifstream in("config.ini");
-    if (in.is_open()) {
-        int r, g, b;
-        std::string txtStr, imgStr;
-        if (in >> c.baseRadius >> c.maxLineLength >> c.lineThickness
-            >> c.smoothingFactor >> c.rotationSpeed >> c.symmetry
-            >> c.colorTheme >> c.enableTrails >> c.trailAlpha
-            >> c.enableParticles >> c.maxParticles >> c.particleSpeed
-            >> c.enableBassShake >> c.shakeThreshold >> c.maxShakeOffset
-            >> c.enableBassFlash >> c.flashIntensity
-            >> r >> g >> b >> c.imageScale >> txtStr >> imgStr)
-        {
-            c.bgColor = { (unsigned char)r, (unsigned char)g, (unsigned char)b, 255 };
-            DecodeString(txtStr, c.centerText, 128);
-            DecodeString(imgStr, c.imagePath, 512);
-        }
-    }
-}
-
-Texture2D LoadCircularTexture(const char* path) {
-    Image img = LoadImage(path);
-    if (img.data == nullptr) return Texture2D{ 0 };
-
-    int size = std::min(img.width, img.height);
-    Rectangle cropRec = {
-        (float)(img.width - size) / 2.0f,
-        (float)(img.height - size) / 2.0f,
-        (float)size,
-        (float)size
-    };
-    ImageCrop(&img, cropRec);
-
-    ImageResize(&img, 512, 512);
-    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-
-    Image mask = GenImageColor(512, 512, BLANK);
-    ImageDrawCircle(&mask, 256, 256, 256, WHITE);
-
-    ImageAlphaMask(&img, mask);
-    UnloadImage(mask);
-
-    Texture2D tex = LoadTextureFromImage(img);
-    SetTextureFilter(tex, TEXTURE_FILTER_BILINEAR);
-    UnloadImage(img);
-
-    return tex;
-}
-
-const int FFT_SIZE = 2048;
-const int NUM_BINS = 256;
-
-std::vector<double> audio_input(FFT_SIZE, 0.0);
-std::mutex audio_mutex;
 
 struct Particle {
     Vector2 position;
@@ -173,103 +97,223 @@ struct Particle {
     float size;
 };
 
-void data_callback(ma_device* pDevice, void* pOutput, const void* pInput, ma_uint32 frameCount) {
-    if (pInput == nullptr) return;
-    const float* pSamples = (const float*)pInput;
-    int numChannels = pDevice->capture.channels;
-    std::lock_guard<std::mutex> lock(audio_mutex);
-    int copy_frames = frameCount;
-    if (copy_frames > FFT_SIZE) copy_frames = FFT_SIZE;
-    for (int i = 0; i < FFT_SIZE - copy_frames; i++) {
-        audio_input[i] = audio_input[i + copy_frames];
+class AudioProcessor {
+public:
+    AudioProcessor() {
+        fft_in = (double*)fftw_malloc(sizeof(double) * Constants::FFT_SIZE);
+        fft_out = (fftw_complex*)fftw_malloc(sizeof(fftw_complex) * Constants::FFT_SIZE);
+        plan = fftw_plan_dft_r2c_1d(Constants::FFT_SIZE, fft_in, fft_out, FFTW_ESTIMATE);
+
+        input_buffer.assign(Constants::FFT_SIZE, 0.0);
     }
-    for (int i = 0; i < copy_frames; i++) {
-        float sample = 0;
-        for (int c = 0; c < numChannels; c++) {
-            sample += pSamples[i * numChannels + c];
+
+    ~AudioProcessor() {
+        if (plan) fftw_destroy_plan(plan);
+        fftw_free(fft_in);
+        fftw_free(fft_out);
+    }
+
+    // This function is the callback that receives raw audio data from miniaudio
+    static void DataCallback(ma_device* pDevice, void* pOutput, const void* pInput, ma_uint32 frameCount) {
+        auto* processor = static_cast<AudioProcessor*>(pDevice->pUserData);
+        if (!pInput || !processor) return;
+
+        const float* pSamples = (const float*)pInput;
+        int channels = pDevice->capture.channels;
+
+        std::lock_guard<std::mutex> lock(processor->buffer_mutex);
+
+        int frames_to_copy = std::min((int)frameCount, Constants::FFT_SIZE);
+
+        for (int i = 0; i < Constants::FFT_SIZE - frames_to_copy; ++i) {
+            processor->input_buffer[i] = processor->input_buffer[i + frames_to_copy];
         }
-        sample /= numChannels;
-        audio_input[(FFT_SIZE - copy_frames) + i] = (double)sample;
-    }
-}
 
-float GetRandomFloat(float min, float max) {
-    return min + static_cast<float>(rand()) / (static_cast<float>(RAND_MAX / (max - min)));
-}
+        for (int i = 0; i < frames_to_copy; ++i) {
+            float sample = 0;
+            for (int c = 0; c < channels; ++c) sample += pSamples[i * channels + c];
+            processor->input_buffer[(Constants::FFT_SIZE - frames_to_copy) + i] = (double)(sample / channels);
+        }
+    }
 
-Color GetThemeColor(int theme, float globalHue, float fraction, float intensity) {
-    float h, s, v;
-    if (theme == 0) {
-        h = fmod(globalHue + fraction * 180.0f + intensity * 0.1f, 360.0f);
-        s = 0.85f; v = 0.95f;
-    }
-    else if (theme == 1) {
-        h = fmod(280.0f + fraction * 80.0f + intensity * 0.2f, 360.0f);
-        if (h > 340.0f) h -= 160.0f;
-        s = 0.9f; v = 1.0f;
-    }
-    else if (theme == 2) {
-        h = fraction * 50.0f + intensity * 0.05f;
-        if (h > 60.0f) h = 60.0f;
-        s = 0.95f; v = 1.0f;
-    }
-    else {
-        h = 180.0f + fraction * 60.0f + intensity * 0.05f;
-        if (h > 260.0f) h = 260.0f;
-        s = 0.85f; v = 0.95f;
-    }
-    if (h < 0.0f) h += 360.0f;
-    return ColorFromHSV(h, s, v);
-}
+    // This function performs FFT on the captured audio and applies smoothing
+    void ProcessFFT(std::vector<float>& smoothed, float smoothing) {
+        {
+            std::lock_guard<std::mutex> lock(buffer_mutex);
+            for (int i = 0; i < Constants::FFT_SIZE; ++i) {
+                double multiplier = 0.5 * (1.0 - cos(2.0 * Constants::PI * i / (Constants::FFT_SIZE - 1)));
+                fft_in[i] = input_buffer[i] * multiplier;
+            }
+        }
 
-int main() {
-    int screenWidth = 1280;
-    int screenHeight = 720;
+        fftw_execute(plan);
 
+        for (int i = 0; i < Constants::NUM_BINS; ++i) {
+            double real = fft_out[i][0];
+            double imag = fft_out[i][1];
+            float magnitude = (float)sqrt(real * real + imag * imag);
+            magnitude = log10(magnitude + 1.0f) * 140.0f;
+
+            smoothed[i] = smoothed[i] * smoothing + magnitude * (1.0f - smoothing);
+        }
+    }
+
+private:
+    double* fft_in;
+    fftw_complex* fft_out;
+    fftw_plan plan;
+    std::vector<double> input_buffer;
+    std::mutex buffer_mutex;
+};
+
+class VisualizerApp {
+public:
+    VisualizerApp() : screenWidth(1280), screenHeight(720) {
+        InitConfig();
+        InitWindow(screenWidth, screenHeight, "Make by ironlim");
+        SetTargetFPS(60);
+        SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE);
+
+        GuiLoadStyleDefault();
+        GuiSetStyle(DEFAULT, TEXT_SIZE, 15);
+
+        LoadResources();
+        InitAudio();
+
+        smoothed_spectrum.assign(Constants::NUM_BINS, 0.0f);
+    }
+
+    ~VisualizerApp() {
+        if (hasImage) UnloadTexture(centerImage);
+        ma_device_uninit(&device);
+        CloseWindow();
+    }
+
+    void Run() {
+        while (!WindowShouldClose()) {
+            Update();
+            Draw();
+        }
+    }
+
+private:
+    int screenWidth, screenHeight;
     VisualizerConfig config;
-    LoadConfig(config);
-
-    bool showSettings = false;
-    bool textEditMode = false;
-
-    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE);
-    InitWindow(screenWidth, screenHeight, "Make by ironlim");
-    SetTargetFPS(60);
-
-    GuiLoadStyleDefault();
-    GuiSetStyle(DEFAULT, TEXT_SIZE, 15);
+    AudioProcessor audio_proc;
+    ma_device device;
 
     Texture2D centerImage = { 0 };
     bool hasImage = false;
+    bool showSettings = false;
+    bool textEditMode = false;
+    bool forceClear = false;
 
-    if (config.imagePath[0] != '\0' && FileExists(config.imagePath)) {
-        centerImage = LoadCircularTexture(config.imagePath);
-        hasImage = (centerImage.id != 0);
-    }
-
-    double* fft_in = (double*)fftw_malloc(sizeof(double) * FFT_SIZE);
-    fftw_complex* fft_out = (fftw_complex*)fftw_malloc(sizeof(fftw_complex) * FFT_SIZE);
-    fftw_plan plan = fftw_plan_dft_r2c_1d(FFT_SIZE, fft_in, fft_out, FFTW_ESTIMATE);
-
-    std::vector<float> smoothed_spectrum(NUM_BINS, 0.0f);
+    std::vector<float> smoothed_spectrum;
     std::vector<Particle> particles;
-
-    ma_device_config deviceConfig = ma_device_config_init(ma_device_type_loopback);
-    deviceConfig.capture.format = ma_format_f32;
-    deviceConfig.dataCallback = data_callback;
-
-    ma_device device;
-    if (ma_device_init(NULL, &deviceConfig, &device) != MA_SUCCESS) {
-        return -1;
-    }
-    ma_device_start(&device);
-
     float globalHueOffset = 0.0f;
     float globalRotation = 0.0f;
 
-    while (!WindowShouldClose()) {
-        bool forceClear = false;
+    // This function loads all settings from config.ini at startup
+    void InitConfig() {
+        std::ifstream in("config.ini");
+        if (in.is_open()) {
+            int r, g, b;
+            std::string txtStr, imgStr;
+            if (in >> config.baseRadius >> config.maxLineLength >> config.lineThickness
+                >> config.smoothingFactor >> config.rotationSpeed >> config.symmetry
+                >> config.colorTheme >> config.enableTrails >> config.trailAlpha
+                >> config.enableParticles >> config.maxParticles >> config.particleSpeed
+                >> config.enableBassShake >> config.shakeThreshold >> config.maxShakeOffset
+                >> config.enableBassFlash >> config.flashIntensity
+                >> r >> g >> b >> config.imageScale >> txtStr >> imgStr)
+            {
+                config.bgColor = { (unsigned char)r, (unsigned char)g, (unsigned char)b, 255 };
+                VisualizerConfig::Decode(txtStr, config.centerText);
+                VisualizerConfig::Decode(imgStr, config.imagePath);
+            }
+        }
+    }
 
+    // This function saves current settings to config.ini
+    void SaveConfig() {
+        std::ofstream out("config.ini");
+        if (out.is_open()) {
+            out << config.baseRadius << "\n" << config.maxLineLength << "\n" << config.lineThickness << "\n"
+                << config.smoothingFactor << "\n" << config.rotationSpeed << "\n" << config.symmetry << "\n"
+                << config.colorTheme << "\n" << config.enableTrails << "\n" << config.trailAlpha << "\n"
+                << config.enableParticles << "\n" << config.maxParticles << "\n" << config.particleSpeed << "\n"
+                << config.enableBassShake << "\n" << config.shakeThreshold << "\n" << config.maxShakeOffset << "\n"
+                << config.enableBassFlash << "\n" << config.flashIntensity << "\n"
+                << (int)config.bgColor.r << "\n" << (int)config.bgColor.g << "\n" << (int)config.bgColor.b << "\n"
+                << config.imageScale << "\n"
+                << VisualizerConfig::Encode(config.centerText) << "\n"
+                << VisualizerConfig::Encode(config.imagePath) << "\n";
+        }
+    }
+
+    // This function initializes the loopback audio capture device
+    void InitAudio() {
+        ma_device_config deviceConfig = ma_device_config_init(ma_device_type_loopback);
+        deviceConfig.capture.format = ma_format_f32;
+        deviceConfig.dataCallback = AudioProcessor::DataCallback;
+        deviceConfig.pUserData = &audio_proc;
+
+        if (ma_device_init(NULL, &deviceConfig, &device) != MA_SUCCESS) {
+            std::cerr << "Failed to init audio device" << std::endl;
+        }
+        ma_device_start(&device);
+    }
+
+    // This function loads the center image if a path is set in config
+    void LoadResources() {
+        if (config.imagePath[0] != '\0' && FileExists(config.imagePath)) {
+            if (hasImage) UnloadTexture(centerImage);
+            centerImage = LoadCircularTexture(config.imagePath);
+            hasImage = (centerImage.id != 0);
+        }
+    }
+
+    Texture2D LoadCircularTexture(const char* path) {
+        Image img = LoadImage(path);
+        if (img.data == nullptr) return { 0 };
+
+        int size = std::min(img.width, img.height);
+        Rectangle cropRec = { (img.width - size) / 2.0f, (img.height - size) / 2.0f, (float)size, (float)size };
+        ImageCrop(&img, cropRec);
+        ImageResize(&img, 512, 512);
+        ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+
+        Image mask = GenImageColor(512, 512, BLANK);
+        ImageDrawCircle(&mask, 256, 256, 256, WHITE);
+        ImageAlphaMask(&img, mask);
+        UnloadImage(mask);
+
+        Texture2D tex = LoadTextureFromImage(img);
+        SetTextureFilter(tex, TEXTURE_FILTER_BILINEAR);
+        UnloadImage(img);
+        return tex;
+    }
+
+    Color GetThemeColor(float fraction, float intensity) {
+        float h, s = 0.85f, v = 0.95f;
+        int theme = (int)config.colorTheme;
+
+        if (theme == 0) h = fmod(globalHueOffset + fraction * 180.0f + intensity * 0.1f, 360.0f);
+        else if (theme == 1) {
+            h = fmod(280.0f + fraction * 80.0f + intensity * 0.2f, 360.0f);
+            if (h > 340.0f) h -= 160.0f;
+            s = 0.9f; v = 1.0f;
+        }
+        else if (theme == 2) { h = fraction * 50.0f + intensity * 0.05f; s = 0.95f; v = 1.0f; }
+        else { h = 180.0f + fraction * 60.0f + intensity * 0.05f; }
+
+        if (h < 0.0f) h += 360.0f;
+        return ColorFromHSV(h, s, v);
+    }
+
+    // This function handles keyboard shortcuts, window resize and file drag-drop
+    void HandleInput() {
+        forceClear = false;
         if (IsKeyPressed(KEY_F11)) {
             int monitor = GetCurrentMonitor();
             if (!IsWindowState(FLAG_WINDOW_UNDECORATED)) {
@@ -297,275 +341,171 @@ int main() {
                 const char* ext = GetFileExtension(droppedFiles.paths[0]);
                 if (TextIsEqual(ext, ".png") || TextIsEqual(ext, ".jpg") || TextIsEqual(ext, ".jpeg")) {
                     TextCopy(config.imagePath, droppedFiles.paths[0]);
-                    if (hasImage) UnloadTexture(centerImage);
-                    centerImage = LoadCircularTexture(config.imagePath);
-                    hasImage = (centerImage.id != 0);
+                    LoadResources();
                 }
             }
             UnloadDroppedFiles(droppedFiles);
         }
+    }
 
+    // This function updates all animation, particles and audio analysis each frame
+    void Update() {
+        HandleInput();
         float dt = GetFrameTime();
 
-        globalHueOffset += 30.0f * dt;
-        if (globalHueOffset > 360.0f) globalHueOffset -= 360.0f;
-
-        {
-            std::lock_guard<std::mutex> lock(audio_mutex);
-            for (int i = 0; i < FFT_SIZE; i++) {
-                double multiplier = 0.5 * (1.0 - cos(2.0 * 3.14159265358979323846f * i / (FFT_SIZE - 1)));
-                fft_in[i] = audio_input[i] * multiplier;
-            }
-        }
-
-        fftw_execute(plan);
+        globalHueOffset = fmod(globalHueOffset + 30.0f * dt, 360.0f);
+        audio_proc.ProcessFFT(smoothed_spectrum, config.smoothingFactor);
 
         float bassEnergy = 0.0f;
         float totalEnergy = 0.0f;
-
-        for (int i = 0; i < NUM_BINS; i++) {
-            double real = fft_out[i][0];
-            double imag = fft_out[i][1];
-            float magnitude = (float)sqrt(real * real + imag * imag);
-            magnitude = log10(magnitude + 1.0f) * 140.0f;
-            smoothed_spectrum[i] = smoothed_spectrum[i] * config.smoothingFactor + magnitude * (1.0f - config.smoothingFactor);
+        for (int i = 0; i < Constants::NUM_BINS; ++i) {
             if (i < 10) bassEnergy += smoothed_spectrum[i];
             totalEnergy += smoothed_spectrum[i];
         }
         bassEnergy /= 10.0f;
-        totalEnergy /= NUM_BINS;
+        totalEnergy /= Constants::NUM_BINS;
 
         globalRotation += (config.rotationSpeed * dt) * (1.0f + bassEnergy * 0.02f);
-        if (globalRotation > 2.0f * 3.14159265358979323846f) globalRotation -= 2.0f * 3.14159265358979323846f;
-
-        int currentWidth = GetScreenWidth();
-        int currentHeight = GetScreenHeight();
-        Vector2 renderCenter = { (float)currentWidth / 2, (float)currentHeight / 2 };
-
-        float pulseScale = 1.0f + (totalEnergy * 0.002f);
-
-        if (config.enableBassShake && bassEnergy > config.shakeThreshold) {
-            float intensity = (bassEnergy - config.shakeThreshold) / 50.0f;
-            if (intensity > 1.0f) intensity = 1.0f;
-            renderCenter.x += GetRandomFloat(-config.maxShakeOffset, config.maxShakeOffset) * intensity;
-            renderCenter.y += GetRandomFloat(-config.maxShakeOffset, config.maxShakeOffset) * intensity;
-        }
-
-        float flashFactor = 0.0f;
-        if (config.enableBassFlash && bassEnergy > config.shakeThreshold * 0.5f) {
-            flashFactor = (bassEnergy - config.shakeThreshold * 0.5f) / (config.shakeThreshold);
-            if (flashFactor > 1.0f) flashFactor = 1.0f;
-            flashFactor *= config.flashIntensity;
-        }
 
         if (config.enableParticles && bassEnergy > config.shakeThreshold * 0.7f) {
-            int spawnCount = (int)(bassEnergy / 30.0f);
-            for (int i = 0; i < spawnCount && particles.size() < (size_t)config.maxParticles; i++) {
-                float angle = GetRandomFloat(0.0f, 2.0f * 3.14159265358979323846f);
-                float speed = GetRandomFloat(config.particleSpeed * 0.5f, config.particleSpeed * 1.5f);
+            int spawn = (int)(bassEnergy / 30.0f);
+            for (int i = 0; i < spawn && particles.size() < (size_t)config.maxParticles; ++i) {
+                float angle = (float)rand() / RAND_MAX * 2.0f * Constants::PI;
+                float speed = config.particleSpeed * (0.5f + (float)rand() / RAND_MAX);
 
-                Particle p;
-                p.position = {
-                    renderCenter.x + cos(angle) * (config.baseRadius * pulseScale),
-                    renderCenter.y + sin(angle) * (config.baseRadius * pulseScale)
-                };
-                p.velocity = { cos(angle) * speed, sin(angle) * speed };
-                p.maxLife = GetRandomFloat(0.5f, 1.2f);
-                p.life = p.maxLife;
-                p.size = GetRandomFloat(2.0f, 5.0f);
-                p.color = GetThemeColor((int)config.colorTheme, globalHueOffset, GetRandomFloat(0.0f, 1.0f), 0.0f);
-
-                particles.push_back(p);
+                particles.push_back({
+                    { (float)GetScreenWidth() / 2, (float)GetScreenHeight() / 2 },
+                    { cosf(angle) * speed, sinf(angle) * speed },
+                    1.0f, 1.0f, GetThemeColor(0.5f, 0), 3.0f
+                    });
             }
         }
 
-        for (auto& p : particles) {
-            p.position.x += p.velocity.x * dt;
-            p.position.y += p.velocity.y * dt;
-            p.life -= dt;
-            p.color.a = (unsigned char)(255.0f * (p.life / p.maxLife));
+        for (auto it = particles.begin(); it != particles.end();) {
+            it->position.x += it->velocity.x * dt;
+            it->position.y += it->velocity.y * dt;
+            it->life -= dt;
+            if (it->life <= 0) it = particles.erase(it);
+            else ++it;
         }
+    }
 
-        particles.erase(std::remove_if(particles.begin(), particles.end(),
-            [](const Particle& p) { return p.life <= 0.0f; }), particles.end());
-
+    // This function draws the entire visualizer, particles, bars and UI every frame
+    void Draw() {
         BeginDrawing();
 
-        Color actualBgColor = config.bgColor;
-        if (flashFactor > 0.0f) {
-            Color flashColor = GetThemeColor((int)config.colorTheme, globalHueOffset, 0.5f, 0.0f);
-            actualBgColor.r = (unsigned char)(config.bgColor.r + (flashColor.r - config.bgColor.r) * flashFactor);
-            actualBgColor.g = (unsigned char)(config.bgColor.g + (flashColor.g - config.bgColor.g) * flashFactor);
-            actualBgColor.b = (unsigned char)(config.bgColor.b + (flashColor.b - config.bgColor.b) * flashFactor);
+        float bassEnergy = 0.0f;
+        for (int i = 0; i < 10; i++) bassEnergy += smoothed_spectrum[i];
+        bassEnergy /= 10.0f;
+
+        float totalEnergy = 0.0f;
+        for (float f : smoothed_spectrum) totalEnergy += f;
+        totalEnergy /= Constants::NUM_BINS;
+
+        Vector2 center = { (float)GetScreenWidth() / 2, (float)GetScreenHeight() / 2 };
+        float pulse = 1.0f + (totalEnergy * 0.002f);
+
+        if (config.enableBassShake && bassEnergy > config.shakeThreshold) {
+            float intensity = std::min(1.0f, (bassEnergy - config.shakeThreshold) / 50.0f);
+            center.x += ((float)rand() / RAND_MAX - 0.5f) * config.maxShakeOffset * 2.0f * intensity;
+            center.y += ((float)rand() / RAND_MAX - 0.5f) * config.maxShakeOffset * 2.0f * intensity;
         }
 
-        if (forceClear || !config.enableTrails) {
-            ClearBackground(actualBgColor);
+        Color bg = config.bgColor;
+        if (config.enableBassFlash && bassEnergy > config.shakeThreshold * 0.5f) {
+            float f = std::min(1.0f, (bassEnergy - config.shakeThreshold * 0.5f) / config.shakeThreshold) * config.flashIntensity;
+            Color flash = GetThemeColor(0.5f, 0);
+            bg.r += (flash.r - bg.r) * f; bg.g += (flash.g - bg.g) * f; bg.b += (flash.b - bg.b) * f;
         }
-        else {
-            Color trailColor = actualBgColor;
-            trailColor.a = (unsigned char)(config.trailAlpha * 255.0f);
-            DrawRectangle(0, 0, currentWidth, currentHeight, trailColor);
-        }
+
+        if (forceClear || !config.enableTrails) ClearBackground(bg);
+        else DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(bg, config.trailAlpha));
 
         for (const auto& p : particles) {
-            DrawCircleV(p.position, p.size * (p.life / p.maxLife), p.color);
+            DrawCircleV(Vector2Add(center, p.position), p.size * (p.life / p.maxLife), Fade(p.color, p.life / p.maxLife));
         }
 
-        float dynamicRadius = (config.baseRadius + (totalEnergy * 0.4f)) * pulseScale;
-
-        DrawCircleV(renderCenter, dynamicRadius - 2.0f, Fade(config.bgColor, 0.9f));
+        float dynRad = (config.baseRadius + (totalEnergy * 0.4f)) * pulse;
+        DrawCircleV(center, dynRad - 2.0f, Fade(config.bgColor, 0.9f));
 
         if (hasImage) {
-            float imgScale = (dynamicRadius * 1.8f * config.imageScale) / 512.0f;
-            Rectangle source = { 0.0f, 0.0f, 512.0f, 512.0f };
-            Rectangle dest = { renderCenter.x, renderCenter.y, 512.0f * imgScale, 512.0f * imgScale };
-            Vector2 origin = { dest.width / 2.0f, dest.height / 2.0f };
-            DrawTexturePro(centerImage, source, dest, origin, 0.0f, WHITE);
+            float scale = (dynRad * 1.8f * config.imageScale) / 512.0f;
+            DrawTexturePro(centerImage, { 0,0,512,512 }, { center.x, center.y, 512 * scale, 512 * scale }, { 256 * scale, 256 * scale }, 0, WHITE);
         }
         else {
-            int fontSize = (int)(dynamicRadius * 0.35f);
-            Vector2 textSize = MeasureTextEx(GetFontDefault(), config.centerText, fontSize, 2);
-            DrawTextEx(GetFontDefault(), config.centerText, { renderCenter.x - textSize.x / 2, renderCenter.y - textSize.y / 2 }, fontSize, 2, LIGHTGRAY);
+            int fs = (int)(dynRad * 0.35f);
+            Vector2 ts = MeasureTextEx(GetFontDefault(), config.centerText, fs, 2);
+            DrawTextEx(GetFontDefault(), config.centerText, { center.x - ts.x / 2, center.y - ts.y / 2 }, fs, 2, LIGHTGRAY);
         }
 
-        int symCount = (int)config.symmetry;
-        if (symCount % 2 != 0) symCount++;
-        float sliceAngle = (2.0f * 3.14159265358979323846f) / symCount;
+        int sym = (int)config.symmetry; if (sym % 2 != 0) sym++;
+        float slice = (2.0f * Constants::PI) / sym;
+        for (int s = 0; s < sym; s++) {
+            float startAngle = s * slice + globalRotation;
+            for (int i = 0; i < Constants::NUM_BINS; i++) {
+                float f = (float)i / Constants::NUM_BINS;
+                float local = (s % 2 == 1) ? (slice - f * slice) : (f * slice);
+                float angle = startAngle + local - Constants::PI / 2.0f;
+                float len = std::min(config.maxLineLength, smoothed_spectrum[i] * 1.8f * pulse);
 
-        for (int s = 0; s < symCount; s++) {
-            float startAngleOffset = s * sliceAngle + globalRotation;
-
-            for (int i = 0; i < NUM_BINS; i++) {
-                float fraction = (float)i / NUM_BINS;
-                float localAngle = fraction * sliceAngle;
-
-                if (s % 2 == 1) localAngle = sliceAngle - localAngle;
-
-                float finalAngle = startAngleOffset + localAngle - 3.14159265358979323846f / 2.0f;
-
-                float lineLength = smoothed_spectrum[i] * 1.8f * pulseScale;
-                if (lineLength > config.maxLineLength) lineLength = config.maxLineLength;
-
-                Color lineColor = GetThemeColor((int)config.colorTheme, globalHueOffset, fraction, lineLength);
-
-                Vector2 startPos = {
-                    renderCenter.x + cos(finalAngle) * dynamicRadius,
-                    renderCenter.y + sin(finalAngle) * dynamicRadius
-                };
-                Vector2 endPos = {
-                    renderCenter.x + cos(finalAngle) * (dynamicRadius + lineLength),
-                    renderCenter.y + sin(finalAngle) * (dynamicRadius + lineLength)
-                };
-
-                DrawLineEx(startPos, endPos, config.lineThickness, lineColor);
+                Vector2 p1 = { center.x + cosf(angle) * dynRad, center.y + sinf(angle) * dynRad };
+                Vector2 p2 = { center.x + cosf(angle) * (dynRad + len), center.y + sinf(angle) * (dynRad + len) };
+                DrawLineEx(p1, p2, config.lineThickness, GetThemeColor(f, len));
             }
         }
 
-        if (GuiButton(Rectangle{ (float)currentWidth - 50, (float)currentHeight - 50, 35, 35 }, GuiIconText(ICON_GEAR, ""))) {
-            showSettings = !showSettings;
-        }
-
-        if (showSettings) {
-            float panelWidth = 340;
-            float panelHeight = 840;
-            float panelX = currentWidth - panelWidth - 20;
-            float panelY = currentHeight - panelHeight - 60;
-            if (panelY < 10) panelY = 10;
-
-            DrawRectangle(panelX, panelY, panelWidth, panelHeight, Fade(BLACK, 0.95f));
-            DrawRectangleLines(panelX, panelY, panelWidth, panelHeight, Fade(WHITE, 0.4f));
-
-            float curY = panelY + 15;
-            float padding = 26;
-            float startX = panelX + 15;
-            float sliderW = panelWidth - 110;
-
-            GuiLabel(Rectangle{ startX, curY, 200, 20 }, "PRO VISUALIZER SETTINGS");
-            curY += padding + 5;
-
-            GuiLabel(Rectangle{ startX, curY, 80, 20 }, "Text:");
-            if (GuiTextBox(Rectangle{ startX + 40, curY, sliderW + 30, 20 }, config.centerText, 128, textEditMode)) {
-                textEditMode = !textEditMode;
-            }
-            curY += padding;
-
-            GuiLabel(Rectangle{ startX, curY, sliderW, 20 }, "(Drag & Drop .png/.jpg file into window)");
-            curY += 20;
-            GuiSliderBar(Rectangle{ startX, curY, sliderW, 15 }, "Img Scale", NULL, &config.imageScale, 0.2f, 3.0f);
-            curY += 20;
-            if (GuiButton(Rectangle{ startX, curY, sliderW + 65, 20 }, "CLEAR IMAGE (BACK TO TEXT)")) {
-                config.imagePath[0] = '\0';
-                if (hasImage) { UnloadTexture(centerImage); hasImage = false; }
-            }
-            curY += padding + 5;
-
-            GuiSliderBar(Rectangle{ startX, curY, sliderW, 15 }, "Theme 0-3", NULL, &config.colorTheme, 0.0f, 3.0f);
-            curY += padding;
-
-            GuiSliderBar(Rectangle{ startX, curY, sliderW, 15 }, "Symmetry", NULL, &config.symmetry, 2.0f, 12.0f);
-            curY += padding;
-
-            GuiSliderBar(Rectangle{ startX, curY, sliderW, 15 }, "Rotate Spd", NULL, &config.rotationSpeed, -3.0f, 3.0f);
-            curY += padding;
-
-            GuiSliderBar(Rectangle{ startX, curY, sliderW, 15 }, "Radius", NULL, &config.baseRadius, 50.0f, 400.0f);
-            curY += padding;
-
-            GuiSliderBar(Rectangle{ startX, curY, sliderW, 15 }, "Thickness", NULL, &config.lineThickness, 1.0f, 15.0f);
-            curY += padding;
-
-            GuiSliderBar(Rectangle{ startX, curY, sliderW, 15 }, "Length", NULL, &config.maxLineLength, 100.0f, 800.0f);
-            curY += padding;
-
-            GuiCheckBox(Rectangle{ startX, curY, 15, 15 }, " Motion Trails", &config.enableTrails);
-            curY += padding - 5;
-            GuiSliderBar(Rectangle{ startX, curY, sliderW, 15 }, "Trail Alpha", NULL, &config.trailAlpha, 0.05f, 1.0f);
-            curY += padding;
-
-            GuiCheckBox(Rectangle{ startX, curY, 15, 15 }, " Particles", &config.enableParticles);
-            curY += padding - 5;
-            GuiSliderBar(Rectangle{ startX, curY, sliderW, 15 }, "P-Speed", NULL, &config.particleSpeed, 50.0f, 800.0f);
-            curY += padding;
-
-            GuiCheckBox(Rectangle{ startX, curY, 15, 15 }, " Bass Shake", &config.enableBassShake);
-            curY += padding - 5;
-            GuiCheckBox(Rectangle{ startX + 160, curY, 15, 15 }, " Bass Flash", &config.enableBassFlash);
-            curY += padding - 5;
-
-            GuiSliderBar(Rectangle{ startX, curY, sliderW, 15 }, "Shake Thr", NULL, &config.shakeThreshold, 50.0f, 300.0f);
-            curY += padding;
-            GuiSliderBar(Rectangle{ startX, curY, sliderW, 15 }, "Flash Int", NULL, &config.flashIntensity, 0.1f, 1.0f);
-            curY += padding + 5;
-
-            GuiLabel(Rectangle{ startX, curY, 200, 15 }, "Background Color:");
-            curY += 20;
-            float bgR = config.bgColor.r, bgG = config.bgColor.g, bgB = config.bgColor.b;
-            GuiSliderBar(Rectangle{ startX, curY, sliderW, 15 }, "R", NULL, &bgR, 0, 255); curY += 18;
-            GuiSliderBar(Rectangle{ startX, curY, sliderW, 15 }, "G", NULL, &bgG, 0, 255); curY += 18;
-            GuiSliderBar(Rectangle{ startX, curY, sliderW, 15 }, "B", NULL, &bgB, 0, 255);
-            config.bgColor.r = (unsigned char)bgR; config.bgColor.g = (unsigned char)bgG; config.bgColor.b = (unsigned char)bgB;
-
-            curY += 25;
-            if (GuiButton(Rectangle{ startX, curY, sliderW / 2 - 5, 25 }, "SAVE CONFIG")) {
-                SaveConfig(config);
-            }
-            if (GuiButton(Rectangle{ startX + sliderW / 2 + 5, curY, sliderW / 2 + 65, 25 }, "RESET ALL")) {
-                config = VisualizerConfig();
-                if (hasImage) { UnloadTexture(centerImage); hasImage = false; }
-                SaveConfig(config);
-            }
-        }
-
+        DrawUI();
         EndDrawing();
     }
 
-    if (hasImage) UnloadTexture(centerImage);
-    ma_device_uninit(&device);
-    fftw_destroy_plan(plan);
-    fftw_free(fft_in);
-    fftw_free(fft_out);
-    CloseWindow();
+    // This function draws the settings panel when the gear button is clicked
+    void DrawUI() {
+        if (GuiButton({ (float)GetScreenWidth() - 50, (float)GetScreenHeight() - 50, 35, 35 }, GuiIconText(ICON_GEAR, ""))) showSettings = !showSettings;
+        if (!showSettings) return;
 
+        float pW = 340, pH = 840;
+        float pX = GetScreenWidth() - pW - 20, pY = std::max(10.0f, GetScreenHeight() - pH - 60.0f);
+        DrawRectangle(pX, pY, pW, pH, Fade(BLACK, 0.9f));
+
+        float y = pY + 15, x = pX + 15, sW = pW - 110;
+        GuiLabel({ x, y, 200, 20 }, "PRO VISUALIZER SETTINGS"); y += 30;
+        if (GuiTextBox({ x + 40, y, sW + 30, 20 }, config.centerText, 128, textEditMode)) textEditMode = !textEditMode; y += 26;
+        GuiLabel({ x, y, sW, 20 }, "(Drag & Drop .png/.jpg file)"); y += 20;
+        GuiSliderBar({ x, y, sW, 15 }, "Img Scale", NULL, &config.imageScale, 0.2f, 3.0f); y += 20;
+        if (GuiButton({ x, y, sW + 65, 20 }, "CLEAR IMAGE")) { config.imagePath[0] = '\0'; hasImage = false; } y += 30;
+
+        GuiSliderBar({ x, y, sW, 15 }, "Theme", NULL, &config.colorTheme, 0.0f, 3.0f); y += 26;
+        GuiSliderBar({ x, y, sW, 15 }, "Symmetry", NULL, &config.symmetry, 2.0f, 12.0f); y += 26;
+        GuiSliderBar({ x, y, sW, 15 }, "Rotate", NULL, &config.rotationSpeed, -3.0f, 3.0f); y += 26;
+        GuiSliderBar({ x, y, sW, 15 }, "Radius", NULL, &config.baseRadius, 50.0f, 400.0f); y += 26;
+        GuiSliderBar({ x, y, sW, 15 }, "Thickness", NULL, &config.lineThickness, 1.0f, 15.0f); y += 26;
+        GuiSliderBar({ x, y, sW, 15 }, "Length", NULL, &config.maxLineLength, 100.0f, 800.0f); y += 26;
+
+        GuiCheckBox({ x, y, 15, 15 }, " Trails", &config.enableTrails); y += 21;
+        GuiSliderBar({ x, y, sW, 15 }, "Alpha", NULL, &config.trailAlpha, 0.05f, 1.0f); y += 26;
+        GuiCheckBox({ x, y, 15, 15 }, " Particles", &config.enableParticles); y += 21;
+        GuiSliderBar({ x, y, sW, 15 }, "P-Speed", NULL, &config.particleSpeed, 50.0f, 800.0f); y += 26;
+
+        GuiCheckBox({ x, y, 15, 15 }, " Shake", &config.enableBassShake);
+        GuiCheckBox({ x + 160, y, 15, 15 }, " Flash", &config.enableBassFlash); y += 21;
+        GuiSliderBar({ x, y, sW, 15 }, "Thr", NULL, &config.shakeThreshold, 50.0f, 300.0f); y += 26;
+        GuiSliderBar({ x, y, sW, 15 }, "Flash Int", NULL, &config.flashIntensity, 0.1f, 1.0f); y += 31;
+
+        float r = config.bgColor.r, g = config.bgColor.g, b = config.bgColor.b;
+        GuiSliderBar({ x, y, sW, 15 }, "R", NULL, &r, 0, 255); y += 18;
+        GuiSliderBar({ x, y, sW, 15 }, "G", NULL, &g, 0, 255); y += 18;
+        GuiSliderBar({ x, y, sW, 15 }, "B", NULL, &b, 0, 255); y += 25;
+        config.bgColor = { (unsigned char)r, (unsigned char)g, (unsigned char)b, 255 };
+
+        if (GuiButton({ x, y, sW / 2 - 5, 25 }, "SAVE")) SaveConfig();
+        if (GuiButton({ x + sW / 2 + 5, y, sW / 2 + 65, 25 }, "RESET")) { config = VisualizerConfig(); hasImage = false; SaveConfig(); }
+    }
+
+    Vector2 Vector2Add(Vector2 v1, Vector2 v2) { return { v1.x + v2.x, v1.y + v2.y }; }
+};
+
+int main() {
+    VisualizerApp app;
+    app.Run();
     return 0;
 }
