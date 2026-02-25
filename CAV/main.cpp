@@ -1,3 +1,4 @@
+// iRONLIM and small Ai project. 
 #include <iostream>
 #include <vector>
 #include <cmath>
@@ -34,6 +35,7 @@
 #undef DrawTextEx
 #undef CloseWindow
 #undef ShowCursor
+#undef Notingsahahahaha
 #undef Rectangle
 #endif
 
@@ -50,7 +52,7 @@ namespace Constants {
     constexpr float PI = 3.1415926535f;
 }
 
-struct VisualizerConfig {
+struct FkVisualizerConfig {
     float baseRadius = 150.0f;
     float maxLineLength = 350.0f;
     float lineThickness = 4.0f;
@@ -73,14 +75,14 @@ struct VisualizerConfig {
     char imagePath[512] = "";
     float imageScale = 1.0f;
 
-    static std::string Encode(const std::string& s) {
+    static std::string Save(const std::string& s) {
         if (s.empty()) return "EMPTY_VAL";
         std::string res = s;
         for (char& c : res) if (c == ' ') c = '_';
         return res;
     }
 
-    static void Decode(const std::string& s, char* dest) {
+    static void Load(const std::string& s, char* dest) {
         if (s == "EMPTY_VAL") { dest[0] = '\0'; return; }
         std::string res = s;
         for (char& c : res) if (c == '_') c = ' ';
@@ -97,9 +99,9 @@ struct Particle {
     float size;
 };
 
-class AudioProcessor {
+class AudioFucker {
 public:
-    AudioProcessor() {
+    AudioFucker() {
         fft_in = (double*)fftw_malloc(sizeof(double) * Constants::FFT_SIZE);
         fft_out = (fftw_complex*)fftw_malloc(sizeof(fftw_complex) * Constants::FFT_SIZE);
         plan = fftw_plan_dft_r2c_1d(Constants::FFT_SIZE, fft_in, fft_out, FFTW_ESTIMATE);
@@ -107,15 +109,15 @@ public:
         input_buffer.assign(Constants::FFT_SIZE, 0.0);
     }
 
-    ~AudioProcessor() {
+    ~AudioFucker() {
         if (plan) fftw_destroy_plan(plan);
         fftw_free(fft_in);
         fftw_free(fft_out);
     }
 
-    // This function is the callback that receives raw audio data from miniaudio
-    static void DataCallback(ma_device* pDevice, void* pOutput, const void* pInput, ma_uint32 frameCount) {
-        auto* processor = static_cast<AudioProcessor*>(pDevice->pUserData);
+    // This is the datacakkback em... i don't know how to use english to explain this, if you don't know just talk AI roger.
+    static void DataPlsCallback(ma_device* pDevice, void* pOutput, const void* pInput, ma_uint32 frameCount) {
+        auto* processor = static_cast<AudioFucker*>(pDevice->pUserData);
         if (!pInput || !processor) return;
 
         const float* pSamples = (const float*)pInput;
@@ -136,8 +138,8 @@ public:
         }
     }
 
-    // This function performs FFT on the captured audio and applies smoothing
-    void ProcessFFT(std::vector<float>& smoothed, float smoothing) {
+    // Doing FFT and make sound smooth. Uhh...
+    void DoingFFT(std::vector<float>& smoothed, float smoothing) {
         {
             std::lock_guard<std::mutex> lock(buffer_mutex);
             for (int i = 0; i < Constants::FFT_SIZE; ++i) {
@@ -166,24 +168,25 @@ private:
     std::mutex buffer_mutex;
 };
 
-class VisualizerApp {
+class Visualizerdotexe {
 public:
-    VisualizerApp() : screenWidth(1280), screenHeight(720) {
-        InitConfig();
+    Visualizerdotexe() : screenWidth(1280), screenHeight(720) {
+        Loadthecfg();
         InitWindow(screenWidth, screenHeight, "Make by ironlim");
+		//I LOVE YOU BUYYAHAHAHAHAAH
         SetTargetFPS(60);
         SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE);
 
         GuiLoadStyleDefault();
         GuiSetStyle(DEFAULT, TEXT_SIZE, 15);
 
-        LoadResources();
-        InitAudio();
+        Loadtheimg();
+        AudioPowerGaoGao();
 
         smoothed_spectrum.assign(Constants::NUM_BINS, 0.0f);
     }
 
-    ~VisualizerApp() {
+    ~Visualizerdotexe() {
         if (hasImage) UnloadTexture(centerImage);
         ma_device_uninit(&device);
         CloseWindow();
@@ -191,15 +194,15 @@ public:
 
     void Run() {
         while (!WindowShouldClose()) {
-            Update();
+            loo();
             Draw();
         }
     }
 
 private:
     int screenWidth, screenHeight;
-    VisualizerConfig config;
-    AudioProcessor audio_proc;
+    FkVisualizerConfig config;
+    AudioFucker audio_proc;
     ma_device device;
 
     Texture2D centerImage = { 0 };
@@ -213,8 +216,8 @@ private:
     float globalHueOffset = 0.0f;
     float globalRotation = 0.0f;
 
-    // This function loads all settings from config.ini at startup
-    void InitConfig() {
+    // auto load the config.ini file, mam i am a pro coder btw i am ironlim
+    void Loadthecfg() {
         std::ifstream in("config.ini");
         if (in.is_open()) {
             int r, g, b;
@@ -228,14 +231,14 @@ private:
                 >> r >> g >> b >> config.imageScale >> txtStr >> imgStr)
             {
                 config.bgColor = { (unsigned char)r, (unsigned char)g, (unsigned char)b, 255 };
-                VisualizerConfig::Decode(txtStr, config.centerText);
-                VisualizerConfig::Decode(imgStr, config.imagePath);
+                FkVisualizerConfig::Load(txtStr, config.centerText);
+                FkVisualizerConfig::Load(imgStr, config.imagePath);
             }
         }
     }
 
-    // This function saves current settings to config.ini
-    void SaveConfig() {
+	// some some but this is save config you need to click the save button in settings panel
+    void Savethecfg() {
         std::ofstream out("config.ini");
         if (out.is_open()) {
             out << config.baseRadius << "\n" << config.maxLineLength << "\n" << config.lineThickness << "\n"
@@ -246,16 +249,16 @@ private:
                 << config.enableBassFlash << "\n" << config.flashIntensity << "\n"
                 << (int)config.bgColor.r << "\n" << (int)config.bgColor.g << "\n" << (int)config.bgColor.b << "\n"
                 << config.imageScale << "\n"
-                << VisualizerConfig::Encode(config.centerText) << "\n"
-                << VisualizerConfig::Encode(config.imagePath) << "\n";
+                << FkVisualizerConfig::Save(config.centerText) << "\n"
+                << FkVisualizerConfig::Save(config.imagePath) << "\n";
         }
     }
 
-    // This function initializes the loopback audio capture device
-    void InitAudio() {
+    // Starting the loopback sound stuff. Em... my English so-so, so just look at the code. Roger.
+    void AudioPowerGaoGao() {
         ma_device_config deviceConfig = ma_device_config_init(ma_device_type_loopback);
         deviceConfig.capture.format = ma_format_f32;
-        deviceConfig.dataCallback = AudioProcessor::DataCallback;
+        deviceConfig.dataCallback = AudioFucker::DataPlsCallback;
         deviceConfig.pUserData = &audio_proc;
 
         if (ma_device_init(NULL, &deviceConfig, &device) != MA_SUCCESS) {
@@ -264,16 +267,16 @@ private:
         ma_device_start(&device);
     }
 
-    // This function loads the center image if a path is set in config
-    void LoadResources() {
+    // This one put image in middle. If path is set in config, then load itttt.
+    void Loadtheimg() {
         if (config.imagePath[0] != '\0' && FileExists(config.imagePath)) {
             if (hasImage) UnloadTexture(centerImage);
-            centerImage = LoadCircularTexture(config.imagePath);
+            centerImage = InjectCircular(config.imagePath);
             hasImage = (centerImage.id != 0);
         }
     }
 
-    Texture2D LoadCircularTexture(const char* path) {
+    Texture2D InjectCircular(const char* path) {
         Image img = LoadImage(path);
         if (img.data == nullptr) return { 0 };
 
@@ -294,7 +297,7 @@ private:
         return tex;
     }
 
-    Color GetThemeColor(float fraction, float intensity) {
+    Color GetColorBoysed(float fraction, float intensity) {
         float h, s = 0.85f, v = 0.95f;
         int theme = (int)config.colorTheme;
 
@@ -311,8 +314,8 @@ private:
         return ColorFromHSV(h, s, v);
     }
 
-    // This function handles keyboard shortcuts, window resize and file drag-drop
-    void HandleInput() {
+    // Handling keyboard, resize, and drag drop... uh... all in here.
+    void HandOfFateTekanOnly() {
         forceClear = false;
         if (IsKeyPressed(KEY_F11)) {
             int monitor = GetCurrentMonitor();
@@ -341,20 +344,20 @@ private:
                 const char* ext = GetFileExtension(droppedFiles.paths[0]);
                 if (TextIsEqual(ext, ".png") || TextIsEqual(ext, ".jpg") || TextIsEqual(ext, ".jpeg")) {
                     TextCopy(config.imagePath, droppedFiles.paths[0]);
-                    LoadResources();
+                    Loadtheimg();
                 }
             }
             UnloadDroppedFiles(droppedFiles);
         }
     }
 
-    // This function updates all animation, particles and audio analysis each frame
-    void Update() {
-        HandleInput();
+    // Moving things, dots, and sound stuff like um... idk
+    void loo() {
+        HandOfFateTekanOnly();
         float dt = GetFrameTime();
 
         globalHueOffset = fmod(globalHueOffset + 30.0f * dt, 360.0f);
-        audio_proc.ProcessFFT(smoothed_spectrum, config.smoothingFactor);
+        audio_proc.DoingFFT(smoothed_spectrum, config.smoothingFactor);
 
         float bassEnergy = 0.0f;
         float totalEnergy = 0.0f;
@@ -376,7 +379,7 @@ private:
                 particles.push_back({
                     { (float)GetScreenWidth() / 2, (float)GetScreenHeight() / 2 },
                     { cosf(angle) * speed, sinf(angle) * speed },
-                    1.0f, 1.0f, GetThemeColor(0.5f, 0), 3.0f
+                    1.0f, 1.0f, GetColorBoysed(0.5f, 0), 3.0f
                     });
             }
         }
@@ -390,7 +393,7 @@ private:
         }
     }
 
-    // This function draws the entire visualizer, particles, bars and UI every frame
+    // This one put everything on screen. Particles, bars, and UI.
     void Draw() {
         BeginDrawing();
 
@@ -414,7 +417,7 @@ private:
         Color bg = config.bgColor;
         if (config.enableBassFlash && bassEnergy > config.shakeThreshold * 0.5f) {
             float f = std::min(1.0f, (bassEnergy - config.shakeThreshold * 0.5f) / config.shakeThreshold) * config.flashIntensity;
-            Color flash = GetThemeColor(0.5f, 0);
+            Color flash = GetColorBoysed(0.5f, 0);
             bg.r += (flash.r - bg.r) * f; bg.g += (flash.g - bg.g) * f; bg.b += (flash.b - bg.b) * f;
         }
 
@@ -450,7 +453,7 @@ private:
 
                 Vector2 p1 = { center.x + cosf(angle) * dynRad, center.y + sinf(angle) * dynRad };
                 Vector2 p2 = { center.x + cosf(angle) * (dynRad + len), center.y + sinf(angle) * (dynRad + len) };
-                DrawLineEx(p1, p2, config.lineThickness, GetThemeColor(f, len));
+                DrawLineEx(p1, p2, config.lineThickness, GetColorBoysed(f, len));
             }
         }
 
@@ -458,7 +461,7 @@ private:
         EndDrawing();
     }
 
-    // This function draws the settings panel when the gear button is clicked
+    // Click the gear and this show the menu.
     void DrawUI() {
         if (GuiButton({ (float)GetScreenWidth() - 50, (float)GetScreenHeight() - 50, 35, 35 }, GuiIconText(ICON_GEAR, ""))) showSettings = !showSettings;
         if (!showSettings) return;
@@ -497,15 +500,15 @@ private:
         GuiSliderBar({ x, y, sW, 15 }, "B", NULL, &b, 0, 255); y += 25;
         config.bgColor = { (unsigned char)r, (unsigned char)g, (unsigned char)b, 255 };
 
-        if (GuiButton({ x, y, sW / 2 - 5, 25 }, "SAVE")) SaveConfig();
-        if (GuiButton({ x + sW / 2 + 5, y, sW / 2 + 65, 25 }, "RESET")) { config = VisualizerConfig(); hasImage = false; SaveConfig(); }
+        if (GuiButton({ x, y, sW / 2 - 5, 25 }, "SAVE")) Savethecfg();
+        if (GuiButton({ x + sW / 2 + 5, y, sW / 2 + 65, 25 }, "RESET")) { config = FkVisualizerConfig(); hasImage = false; Savethecfg(); }
     }
 
     Vector2 Vector2Add(Vector2 v1, Vector2 v2) { return { v1.x + v2.x, v1.y + v2.y }; }
 };
 
 int main() {
-    VisualizerApp app;
+    Visualizerdotexe app;
     app.Run();
     return 0;
 }
