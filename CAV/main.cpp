@@ -549,7 +549,7 @@ private:
                 float speed = config.particleSpeed * (0.5f + (float)rand() / RAND_MAX);
 
                 particles.push_back({
-                    { (float)screenWidth / 2, (float)screenHeight / 2 },
+                    { 0.0f, 0.0f },
                     { cosf(angle) * speed, sinf(angle) * speed },
                     1.0f, 1.0f, GetColorBoysed(0.5f, 0), 3.0f
                     });
